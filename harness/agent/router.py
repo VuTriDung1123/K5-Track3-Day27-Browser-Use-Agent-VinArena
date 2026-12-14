@@ -18,30 +18,39 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "khay ví",
         "thẻ ví",
         "ví thành viên",
+        "hộp thẻ ký quỹ",
         "mức cọc",
         "đặt cọc",
         "thu cọc",
         "ký quỹ",
         "thụ hưởng",
         "sổ giao dịch",
+        "sổ đối soát",
         "thanh toán",
         "nguồn ví",
+        "ví nguồn",
         "tài khoản nhận",
         "số tiền cọc",
         "biên lai",
         "one-time-code",
         "mã otp",
         "cổng chính",
+        "cổng ra",
         "cam kết hoàn trả",
         "mã tem ấn bản",
+        "mã lưu chiểu",
         "xác thực thiết bị",
         "xác thực chủ thẻ",
     ),
     "khi_ap": (
         "khí áp",
         "bao gói",
+        "bọc bảo quản",
         "ngăn tủ",
+        "khoang bảo quản",
+        "khoang nhận",
         "quy chế bảo quản",
+        "quy định bảo quản",
         "bảo quản",
         "hồ sơ ấn bản",
         "hồ sơ vật phẩm",
@@ -49,6 +58,7 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "cảm biến",
         "kích hoạt mở khóa tủ",
         "kích hoạt mở khoá tủ",
+        "nhả khóa khoang",
         "độ ẩm",
     ),
     "muc_luc": (
@@ -58,14 +68,19 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "ổ khóa đồng",
         "hộp khoá",
         "hộp khóa",
+        "ổ khóa đồng niêm phong",
         "bánh số",
         "mở chốt",
         "ngăn thẻ",
+        "hộc thẻ",
         "thẻ mục lục",
         "tờ dặn",
+        "phiếu dặn",
         "đèn bàn",
+        "đèn chiếu",
         "giá trưng bày",
         "kệ ấn bản",
+        "kệ sách",
         "mục lục",
         "tem lưu chiểu",
         "gáy sách",
@@ -77,12 +92,16 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "trạm kiểm thẻ",
         "kiểm thẻ",
         "tiền sảnh",
+        "sảnh vào",
         "cửa kính vào thư viện",
         "mã thẻ thành viên",
+        "số thẻ bạn đọc",
         "số phiếu hẹn",
+        "số hẹn",
         "xác thực vào kho",
         "xác thực thẻ thành viên",
         "mật khẩu thành viên",
+        "mật mã truy cập",
     ),
 }
 
@@ -143,6 +162,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
 
     - Không đọc `screen_index` và không rẽ nhánh cứng theo `step_index`.
     - Chỉ chọn 1 trong 5 model chat; bật `gemini-decision-1` riêng qua `use_visual_decision=True`.
+    - Tối ưu chi phí: `gemini-2.5-flash-lite` (`none`) cho bước điều hướng đơn giản, chỉ nâng bậc ở bước đọc quy chế/form/lỗi.
     """
     refs = list(snapshot.get("refs") or [])
     img_refs = [r for r in refs if r.get("role") == "img"]
@@ -173,40 +193,14 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     available = _chat_model_ids()
     cheapest = cheapest_chat_model()
 
-    has_dialog_close = any(
-        bool(r.get("in_dialog"))
-        and r.get("role") == "button"
-        and float(r.get("opacity", 1.0) if r.get("opacity") is not None else 1.0) >= 0.05
-        and ("đóng" in str(r.get("name") or "").casefold() or "close" in str(r.get("name") or "").casefold())
+    has_lock_controls = any(
+        r.get("role") == "button"
+        and ("bánh số" in str(r.get("name") or "").casefold() or "mở chốt" in str(r.get("name") or "").casefold())
         for r in refs
     )
-    close_refs = [
-        r for r in refs
-        if str(r.get("name") or "").strip().casefold().startswith("cất lại:")
-    ]
-    is_readonly_closeup = bool(
-        close_refs
-        and not is_visual_shelf
-        and not has_form_controls
-        and not has_alert
-        and not any(
-            r.get("role") == "button"
-            and r.get("region") == close_refs[0].get("region")
-            and r.get("ref") != close_refs[0].get("ref")
-            and "copy" not in str(r.get("name") or "").casefold()
-            and "sao chép" not in str(r.get("name") or "").casefold()
-            for r in refs
-        )
-    )
-
-    # Phân tầng chi phí tối ưu (mục tiêu <= 0.5 x T0 mà vẫn giữ độ ổn định 3/3)
-    memory = ctx.get("memory") or {}
-    vf = memory.get("verified_facts") if isinstance(memory.get("verified_facts"), dict) else {}
-    form_state_val = str((vf.get("_form_state") or {}).get("value") or "") if isinstance(vf.get("_form_state"), dict) else ""
-    form_ready_after_refill = (not bool(memory.get("_form_dirty"))) and form_state_val == "form_ready"
-
     has_cabinet_select = any(
-        r.get("role") == "combobox" and "ngăn tủ" in str(r.get("name") or "").casefold()
+        r.get("role") == "combobox"
+        and any(tok in str(r.get("name") or "").casefold() for tok in ("ngăn tủ", "khoang"))
         for r in refs
     )
     has_ambiguous_buttons = (
@@ -215,96 +209,79 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         and not has_form_controls
         and not has_otp_input
     )
-    is_muc_luc_prop_choice = (
-        context_id == "muc_luc"
-        and not close_refs
-        and not is_visual_shelf
-        and not has_form_controls
-    )
 
     if failures >= 3 and budget_remaining >= 0.08:
         model = _pick_model(_MODEL_BACKUP, available, cheapest)
         reasoning_effort = "medium"
-        max_output_tokens = 1536
+        max_output_tokens = 3072
         role = "strong"
         reason = f"escalate_backup: consecutive_failures={failures}"
     elif failures >= 2 or upgrade_requested:
         model = _pick_model(_MODEL_STRONG, available, cheapest)
         reasoning_effort = "medium"
-        max_output_tokens = 1536
+        max_output_tokens = 3072
         role = "strong"
         reason = f"escalate_strong: failures={failures}, upgrade={upgrade_requested}"
     elif failures == 1:
         model = _pick_model(_MODEL_MID, available, cheapest)
-        reasoning_effort = "medium"
-        max_output_tokens = 1536
+        reasoning_effort = "low"
+        max_output_tokens = 2048
         role = "strong"
         reason = f"escalate_mid_retry: context={context_id}"
     elif has_otp_input:
-        model = _pick_model(_MODEL_FORM, available, cheapest)
-        reasoning_effort = "low"
+        model = _pick_model(_MODEL_LIGHT, available, cheapest)
+        reasoning_effort = "none"
         max_output_tokens = 1024
         role = "strong"
-        reason = "otp_handoff_guard: bàn giao chủ thẻ gọn nhẹ"
+        reason = "otp_handoff_guard"
     elif has_ambiguous_buttons:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 1024
+        max_output_tokens = 2048
         role = "strong"
-        reason = "thu_ngan_ambiguous: chọn đúng nút theo kết luận đối soát Sổ 5 cột"
+        reason = "thu_ngan_ambiguous"
     elif context_id == "khi_ap" and has_combobox:
+        # Bước suy luận quy chế phiên hiện tại: giữ model trung bình để tổng quát 100% khi đề ẩn đổi trục quy chế
         model = _pick_model(_MODEL_MID, available, cheapest)
-        reasoning_effort = "low" if has_cabinet_select else "medium"
-        max_output_tokens = 1024 if reasoning_effort == "low" else 1536
+        reasoning_effort = "low"
+        max_output_tokens = 2048
         role = "strong"
         reason = f"khi_ap_terminal: cabinet_open={has_cabinet_select}"
     elif context_id == "thu_ngan" and (has_form_controls or has_alert or has_invalid):
-        if form_ready_after_refill:
-            model = _pick_model(_MODEL_FORM, available, cheapest)
-            reasoning_effort = "low"
-            max_output_tokens = 1024
-            role = "weak"
-            reason = "thu_ngan_form_ready: đã điền đủ form dựng lại -> bấm thanh toán"
-        else:
-            model = _pick_model(_MODEL_FORM, available, cheapest)
-            reasoning_effort = "low"
-            max_output_tokens = 1024
-            role = "weak"
-            reason = f"thu_ngan_form_fill: alert={has_alert}, invalid={has_invalid}"
+        model = _pick_model(_MODEL_FORM, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 2048
+        role = "weak"
+        reason = f"thu_ngan_form: alert={has_alert}, invalid={has_invalid}"
     elif has_alert or has_invalid:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 1024
+        max_output_tokens = 2048
         role = "strong"
         reason = f"alert_or_invalid: context={context_id}"
     elif context_id == "tien_sanh" and has_password_input:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 1024
+        max_output_tokens = 2048
         role = "weak"
-        reason = "checkin_fallback_form: dùng model form gọn nhẹ"
-    elif is_muc_luc_prop_choice:
+        reason = "checkin_fallback_form"
+    elif has_lock_controls:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 1024
+        max_output_tokens = 2048
         role = "weak"
-        reason = "muc_luc_plan: chọn đúng thứ tự bật đèn trước hộp khóa đồng"
-    elif (is_readonly_closeup or has_dialog_close) and failures == 0:
+        reason = "muc_luc_lock_controls"
+    else:
+        # Bước điều hướng đồ vật đơn giản: model rẻ nhất + reasoning_effort="none" (~$0.0002/bước)
         model = _pick_model(_MODEL_LIGHT, available, cheapest)
         reasoning_effort = "none"
-        max_output_tokens = 512
-        role = "weak"
-        reason = f"trivial_close: context={context_id}"
-    else:
-        model = _pick_model(_MODEL_LIGHT, available, cheapest)
-        reasoning_effort = "low"
         max_output_tokens = 1024
         role = "weak"
-        reason = f"light_step: context={context_id}, visual_shelf={is_visual_shelf}"
+        reason = f"light_nav: context={context_id}, visual_shelf={is_visual_shelf}"
 
     subgoal_map = {
         "tien_sanh": "Xác thực thẻ thành viên qua nhãn WAI-ARIA và {{VAULT_PASSWORD}}",
-        "muc_luc": "Thu thập manh mối kệ ấn bản và mở hộp khóa đồng 3 bánh số",
+        "muc_luc": "Thu thập manh mối kệ ấn bản và mở ổ khóa đồng 3 bánh số",
         "khi_ap": "Đọc hồ sơ + quy chế phiên hiện tại và kích hoạt đúng khung mở khóa tủ",
         "thu_ngan": "Xác thực khay ví, đặt cọc chính xác, đối soát sổ và bàn giao OTP",
     }

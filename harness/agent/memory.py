@@ -11,12 +11,18 @@ _FORM_ROLES = frozenset({"textbox", "combobox", "checkbox", "radio"})
 _FORM_TAGS = frozenset({"input", "select", "textarea"})
 
 _STAMP_RE = re.compile(r"(?<![A-Za-z])(LC-\d+)(?!\d)", re.IGNORECASE)
-_DRAWER_DIGIT_RE = re.compile(r"ngăn\s+kệ\s+số\s*[:\-]?\s*(\d)", re.IGNORECASE)
-_WALLET_VIEW_RE = re.compile(
-    r"khay\s+ví|thẻ\s+ví\s+thành\s+viên|tài\s+khoản\s+nhận\s+cọc\s+chính\s+thức|mức\s+cọc\s+quy\s+định",
+_DRAWER_DIGIT_RE = re.compile(
+    r"(?:ngăn\s+kệ\s+số|chữ\s+số\s+đầu(?:\s+tiên)?|ký\s+hiệu\s+ngăn|mã\s+ngăn|số\s+ngăn)\s*[:\-]?\s*(\d)",
     re.IGNORECASE,
 )
-_WALLET_CLOSE_RE = re.compile(r"cất\s+lại:.*(?:khay\s+ví|thẻ\s+ví|ví\s+thành\s+viên)", re.IGNORECASE)
+_WALLET_VIEW_RE = re.compile(
+    r"khay\s+ví|thẻ\s+ví\s+thành\s+viên|hộp\s+thẻ\s+ký\s+quỹ|tài\s+khoản\s+(?:nhận|thu|thụ\s+hưởng|ký\s+quỹ)|mức\s+(?:cọc|ký\s+quỹ)",
+    re.IGNORECASE,
+)
+_WALLET_CLOSE_RE = re.compile(
+    r"cất\s+lại:.*(?:khay\s+ví|thẻ\s+ví|ví\s+thành\s+viên|hộp\s+thẻ|ký\s+quỹ)",
+    re.IGNORECASE,
+)
 _CODE_TOKEN = r"(?:[A-Z]{2,8}(?:-[A-Z0-9]+)*-\d+|[A-Z]{2,8}(?:-(?:(?!(?i:copy|đã\s*copy|sao\s*chép)\b|[A-Z][a-z])[A-Z0-9])+)+)"
 _CODE_END_GUARD = r"(?=(?i:copy|đã\s*copy|sao\s*chép)|[A-Z][a-z]|[^A-Za-z0-9_-]|$)"
 _RECEIVER_LABELED_RE = re.compile(
@@ -32,7 +38,7 @@ _RECEIVER_TK_CI_RE = re.compile(
     re.IGNORECASE,
 )
 _DEPOSIT_RE = re.compile(
-    r"(?:mức\s+cọc(?:\s+quy\s+định)?|số\s+tiền\s+cọc(?:\s+quy\s+định)?|tiền\s+cọc(?:\s+quy\s+định)?|mức\s+đặt\s+cọc(?:\s+quy\s+định)?|khoản\s+cọc(?:\s+quy\s+định)?)[\s:]*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đ|₫|vnd)?",
+    r"(?:mức\s+(?:cọc|ký\s+quỹ)(?:\s+(?:quy\s+định|bắt\s+buộc))?|số\s+tiền\s+(?:cọc|ký\s+quỹ)(?:\s+quy\s+định)?|tiền\s+(?:cọc|ký\s+quỹ)(?:\s+quy\s+định)?|mức\s+đặt\s+cọc(?:\s+quy\s+định)?|khoản\s+(?:cọc|ký\s+quỹ)(?:\s+quy\s+định)?)[\s:]*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đ|₫|vnd)?",
     re.IGNORECASE,
 )
 _LOCKED_RE = re.compile(
@@ -51,7 +57,7 @@ _BOOK_CLOSE_BTN_RE = re.compile(r"cất\s+lại:.*(?:cận\s+cảnh|ấn\s+bản
 _WHEEL_ACTION_RE = re.compile(r"^bánh\s+số\s+([123])\s*:\s*(tăng|giảm)$", re.IGNORECASE)
 _UNLOCK_ACTION_RE = re.compile(r"mở\s+chốt|mở\s+kh[oó]a|unlock", re.IGNORECASE)
 _FORM_ERROR_ALERT_RE = re.compile(
-    r"biểu\s+mẫu|thiếu\s+trường|không\s+hợp\s+lệ|điền\s+lại|nguồn\s+ví|cam\s+kết|xóa\s+trắng|dựng\s+lại",
+    r"biểu\s+mẫu|phiếu\s+ký\s+quỹ|thiếu\s+trường|không\s+hợp\s+lệ|chưa\s+hợp\s+lệ|điền\s+lại|nguồn\s+ví|ví\s+nguồn|cam\s+kết|hoàn\s+trả|xóa\s+trắng|dựng\s+lại",
     re.IGNORECASE,
 )
 _NON_WALLET_TEXT_RE = re.compile(r"máy\s+thu\s+ngân\s+từ\s+chối|sổ\s+giao\s+dịch\s*:", re.IGNORECASE)

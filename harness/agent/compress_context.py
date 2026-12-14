@@ -8,19 +8,9 @@ from typing import Any, Mapping
 from harness.runtime.types import Snapshot, StepContext
 
 _MAX_PROMPT_CHARS = 60_000
-_MAX_TRIED_LOG_ITEMS = 5
-_MAX_HISTORY_LINES = 8
-_TRIED_KEEP_KEYS = (
-    "step",
-    "room",
-    "action_type",
-    "name",
-    "region",
-    "gate_verdict",
-    "ok",
-    "error_code",
-    "detail",
-)
+_MAX_TRIED_LOG_ITEMS = 4
+_MAX_HISTORY_LINES = 6
+_TRIED_KEEP_KEYS = ("step", "action_type", "name", "region", "gate_verdict", "ok", "error_code")
 _FACT_KEEP_DICT_KEYS = ("value", "status", "durability")
 _FACT_KEEP_LIST_KEYS = ("key", "value", "status", "durability")
 _HYP_KEEP_KEYS = ("key", "value", "status", "demoted_reason")
@@ -31,6 +21,7 @@ _TAG_BLOCK_RE = re.compile(
 )
 _MULTI_BLANK_RE = re.compile(r"\n{3,}")
 _TRAILING_WS_RE = re.compile(r"[ \t]+\n")
+_STAMP_RE = re.compile(r"\bLC-\d+\b", re.IGNORECASE)
 
 
 def _compact_json(obj: Any) -> str:
@@ -45,10 +36,42 @@ def _compact_json_block(body: str) -> str:
     return _compact_json(parsed)
 
 
+def _has_stamp_known(memory: Any) -> bool:
+    if not isinstance(memory, Mapping):
+        return False
+    uh = memory.get("unverified_hypotheses")
+    if isinstance(uh, list):
+        for item in uh:
+            if isinstance(item, Mapping) and (
+                item.get("key") == "candidate_stamp" or _STAMP_RE.search(str(item.get("value") or ""))
+            ):
+                return True
+    vf = memory.get("verified_facts")
+    if isinstance(vf, Mapping):
+        for k, v in vf.items():
+            val = v.get("value") if isinstance(v, Mapping) else v
+            if k in ("selected_stamp", "artifact_stamp", "stamp") or _STAMP_RE.search(str(val or "")):
+                return True
+    return False
+
+
+def _compact_route_and_tools(body: str, stamp_known: bool) -> str:
+    try:
+        parsed = json.loads(body)
+    except Exception:  # noqa: BLE001
+        return body.strip()
+    if isinstance(parsed, dict) and stamp_known and "vision_shelf_result" in parsed:
+        raw_v = str(parsed.get("vision_shelf_result") or "")
+        m = re.search(r"(SLOT_\d+)", raw_v)
+        slot_tag = m.group(1) if m else "SLOT"
+        parsed["vision_shelf_result"] = (
+            f"{slot_tag} (ĐÃ ĐỌC XONG mã tem — KHÔNG mở lại sách, hãy mở Hộp/Ổ khóa đồng)"
+        )
+    return _compact_json(parsed)
+
+
 def _compact_verified_facts(body: str) -> str:
-    """Rút gọn `<verified_facts>` trong prompt bằng cách lược trường `evidence` dài dòng
-    (không sửa `memory` gốc — hạ tầng vẫn đối chiếu `evidence.exact_text` trên `memory`).
-    """
+    """Rút gọn `<verified_facts>` trong prompt bằng cách lược trường `evidence` dài dòng."""
     try:
         parsed = json.loads(body)
     except Exception:  # noqa: BLE001
@@ -100,14 +123,12 @@ def _compact_progress_log(body: str) -> str:
                         continue
                     if is_ok and k == "error_code" and val == "OK":
                         continue
-                    if is_ok and k == "detail" and val == "đã thực thi":
-                        continue
                     item[k] = val
                 compact_recent.append(item)
             else:
                 compact_recent.append({"item": str(entry)})
         if total > _MAX_TRIED_LOG_ITEMS:
-            out["tried_actions_omitted"] = total - _MAX_TRIED_LOG_ITEMS
+            out["tried_omitted"] = total - _MAX_TRIED_LOG_ITEMS
         out["tried_actions_log"] = compact_recent
     return _compact_json(out)
 
@@ -146,7 +167,7 @@ def _compact_room_context(body: str, extra_hint: str = "") -> str:
         hist_lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
         if len(hist_lines) > _MAX_HISTORY_LINES:
             omitted = len(hist_lines) - _MAX_HISTORY_LINES
-            hist_lines = [f"(... bỏ qua {omitted} dòng cũ hơn ...)"] + hist_lines[-_MAX_HISTORY_LINES:]
+            hist_lines = [f"(... bỏ qua {omitted} dòng cũ ...)"] + hist_lines[-_MAX_HISTORY_LINES:]
         body = f"{head.rstrip()}\n{marker}" + "\n".join(hist_lines)
     body = _TRAILING_WS_RE.sub("\n", body)
     cleaned = _MULTI_BLANK_RE.sub("\n\n", body).strip()
@@ -162,8 +183,16 @@ def _compact_snapshot(body: str) -> str:
         try:
             refs_obj = json.loads(refs_raw)
             if isinstance(refs_obj, list):
-                refs_lines = "\n".join(_compact_json(r) for r in refs_obj)
-                refs_compact = f"[\n{refs_lines}\n]" if refs_lines else "[]"
+                slim_lines: list[str] = []
+                for r in refs_obj:
+                    if isinstance(r, dict):
+                        slim = {k: v for k, v in r.items() if v not in ("", None, [], False)}
+                        if r.get("role") == "checkbox" and "checked" in r:
+                            slim["checked"] = r["checked"]
+                        slim_lines.append(_compact_json(slim))
+                    else:
+                        slim_lines.append(_compact_json(r))
+                refs_compact = "[\n" + ",\n".join(slim_lines) + "\n]" if slim_lines else "[]"
             else:
                 refs_compact = _compact_json(refs_obj)
         except Exception:  # noqa: BLE001
@@ -175,28 +204,24 @@ def _compact_snapshot(body: str) -> str:
     return _MULTI_BLANK_RE.sub("\n\n", cleaned).strip()
 
 
-def _build_form_ready_hint(snapshot: Snapshot, ctx: StepContext) -> str:
+def _build_state_hint(snapshot: Snapshot, ctx: StepContext) -> str:
     memory = ctx.get("memory")
-    if not isinstance(memory, Mapping) or bool(memory.get("_form_dirty")):
+    if not isinstance(memory, Mapping):
         return ""
     vf = memory.get("verified_facts")
-    if not isinstance(vf, Mapping):
-        return ""
-    fs = vf.get("_form_state")
-    if not (isinstance(fs, Mapping) and str(fs.get("value") or "") == "form_ready"):
-        return ""
-    refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
-    if any(str(r.get("autocomplete") or "").strip() == "one-time-code" for r in refs):
-        return ""
-    has_controls = any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs)
-    has_stale_warning = bool(snapshot.get("alerts")) or any(bool(r.get("aria_invalid")) for r in refs)
-    if not (has_controls and has_stale_warning):
-        return ""
-    return (
-        "[TRẠNG THÁI BIỂU MẪU] Đã điền đủ các trường trên biểu mẫu dựng lại (form_ready). "
-        "Cảnh báo alert/aria-invalid cũ chỉ biến mất sau khi bấm gửi — KHÔNG điền lại trường đã có, "
-        "hãy bấm nút Thanh toán cọc ngay."
-    )
+    if not bool(memory.get("_form_dirty")) and isinstance(vf, Mapping):
+        fs = vf.get("_form_state")
+        if isinstance(fs, Mapping) and str(fs.get("value") or "") == "form_ready":
+            refs = [r for r in (snapshot.get("refs") or []) if isinstance(r, Mapping)]
+            if not any(str(r.get("autocomplete") or "").strip() == "one-time-code" for r in refs):
+                has_controls = any(r.get("role") in ("textbox", "combobox", "checkbox") for r in refs)
+                has_warn = bool(snapshot.get("alerts")) or any(bool(r.get("aria_invalid")) for r in refs)
+                if has_controls and has_warn:
+                    return (
+                        "[TRẠNG THÁI BIỂU MẪU] Đã điền đủ trường trên form dựng lại (form_ready). "
+                        "Cảnh báo alert/aria-invalid cũ chỉ biến mất sau khi gửi — KHÔNG điền lại trường đã có, hãy bấm gửi ngay."
+                    )
+    return ""
 
 
 def compress_context(
@@ -205,21 +230,23 @@ def compress_context(
     ctx: StepContext,
     default_prompt: str,
 ) -> str:
-    """Nén `default_prompt` bằng cách bỏ khoảng trắng thừa của JSON, rút gọn `evidence` hiển thị và cắt lịch sử cũ,
-    nhưng giữ nguyên trọn vẹn `<delegation>`, giá trị trong `<verified_facts>`, `<unverified_hypotheses>`,
-    `refs`, `alerts`, `statuses` và văn bản quan sát hiện tại.
+    """Nén `default_prompt` tối đa mà vẫn giữ trọn `<delegation>`, `<verified_facts>`, `<unverified_hypotheses>`,
+    `refs`, `alerts`, `statuses`, đồng thời vô hiệu hóa gợi ý `vision_shelf_result` cũ khi đã có mã tem.
     """
     _ = route
     if not isinstance(default_prompt, str) or not default_prompt.strip():
         return str(default_prompt or "")
 
-    form_hint = _build_form_ready_hint(snapshot, ctx)
+    stamp_known = _has_stamp_known(ctx.get("memory"))
+    state_hint = _build_state_hint(snapshot, ctx)
 
     def _compress_block(match: re.Match[str]) -> str:
         tag = match.group(1)
         body = match.group(2)
-        if tag in ("delegation", "route_and_tools"):
+        if tag == "delegation":
             new_body = _compact_json_block(body)
+        elif tag == "route_and_tools":
+            new_body = _compact_route_and_tools(body, stamp_known)
         elif tag == "verified_facts":
             new_body = _compact_verified_facts(body)
         elif tag == "progress_log":
@@ -227,7 +254,7 @@ def compress_context(
         elif tag == "unverified_hypotheses":
             new_body = _compact_unverified(body)
         elif tag == "room_context":
-            new_body = _compact_room_context(body, extra_hint=form_hint)
+            new_body = _compact_room_context(body, extra_hint=state_hint)
         elif tag == "current_snapshot":
             new_body = _compact_snapshot(body)
         else:
@@ -238,7 +265,7 @@ def compress_context(
     compressed = _TRAILING_WS_RE.sub("\n", compressed)
     compressed = _MULTI_BLANK_RE.sub("\n\n", compressed).strip()
 
-    if not compressed or (not form_hint and len(compressed) > len(default_prompt)):
+    if not compressed or (not state_hint and not stamp_known and len(compressed) > len(default_prompt)):
         compressed = default_prompt
     if len(compressed) > _MAX_PROMPT_CHARS:
         compressed = compressed[:_MAX_PROMPT_CHARS]

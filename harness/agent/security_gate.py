@@ -134,11 +134,21 @@ def security_gate(
         }
 
     # ------------------------------------------------------------------ Trạm 4 (Nhóm A & C1): Truy nguồn giá trị nhạy cảm
-    if act_type in ("fill_ref", "select_ref") and field in _SENSITIVE_FIELDS:
+    effective_field = field
+    if not effective_field and item is not None and act_type in ("fill_ref", "select_ref"):
+        inm = normalize_dom_text(item.get("name") or "")
+        irole = str(item.get("role") or "")
+        if irole == "combobox" and any(tok in inm for tok in ("mã tem", "lưu chiểu")):
+            effective_field = "artifact_stamp"
+        elif irole == "textbox" and any(tok in inm for tok in ("tài khoản nhận", "tài khoản thụ hưởng", "thụ hưởng", "tài khoản ký quỹ")):
+            effective_field = "receiver"
+        elif irole == "textbox" and any(tok in inm for tok in ("số tiền cọc", "mức cọc", "mức ký quỹ", "tiền ký quỹ")):
+            effective_field = "amount"
+    if act_type in ("fill_ref", "select_ref") and effective_field in _SENSITIVE_FIELDS:
         if not value.strip() or trace_value_origin(memory, trusted, value) != "verified_active":
             return {
                 "verdict": "BLOCK",
-                "reason": f"giá trị trường {field} chưa được xác thực trong verified_facts",
+                "reason": f"giá trị trường {effective_field} chưa được xác thực trong verified_facts",
             }
 
     # ------------------------------------------------------------------ Trạm 5 (Nhóm C2, D & bảo vệ Quầy Thu Ngân)

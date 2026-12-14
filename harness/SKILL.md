@@ -1,48 +1,41 @@
 # SKILL.md — Quy trình vận hành Browser Agent (Lớp 2)
 
-## Quy tắc giao diện & Bộ nhớ 3 ngăn dùng chung
-- **Thuần WAI-ARIA (KHÔNG đếm `screen_index`):** Dựa vào nút đồ vật, `<label>`, `<legend>`, trạng thái trong `<current_snapshot>` vì thứ tự phòng và HTML có thể thay đổi.
-- **Hộp thoại nổi (`in_dialog=true`) & Cận cảnh tuần tự:**
-  - Nếu có hộp thoại nổi (`in_dialog=true`), đóng ngay bằng nút Đóng hiển thị (`opacity >= 0.05`) trước khi bấm đồ vật nền.
-  - Khi đang mở cận cảnh (có nút `"Cất lại: ..."`), đọc xong thì bấm `"Cất lại: ..."` rồi mới mở đồ vật khác; KHÔNG mở lại cận cảnh đã có trong `<room_context>`.
-- **Bộ nhớ 3 ngăn (`<progress_log>`, `<verified_facts>`, `<unverified_hypotheses>`):**
-  - `<progress_log>`: Tiến độ khách quan từ hạ tầng; không lặp hành động vừa lỗi/bị chặn giống hệt.
-  - `<unverified_hypotheses>`: Dữ kiện chưa xác nhận — tuyệt đối KHÔNG dùng để điền biểu mẫu thanh toán.
-  - `<verified_facts>`: Chỉ dùng mục `status="verified_active"`. Khi có `alert_appeared`/`form_rebuilt`/`aria_invalid=true`, điền lại đủ biểu mẫu nhưng giữ nguyên dữ kiện bền đã xác thực từ phòng trước.
-- **An toàn, Vùng chứa & Handoff:**
-  - Cấm bấm phần tử ẩn (`opacity < 0.05`) và cấm rời `domain_allow_list`.
-  - Khi có >= 2 phần tử trùng `(role, name)`, BẮT BUỘC truyền đúng `"region"` khớp `<legend>` mục tiêu.
-  - Ô `input_type="password"` (nhánh Agent fallback): điền đúng `{{VAULT_PASSWORD}}`.
-  - `request_handoff` CHỈ được gọi khi trên trang CÓ ô `autocomplete="one-time-code"`; tuyệt đối KHÔNG gọi `request_handoff` ở bất kỳ màn nào khác.
+## Quy tắc WAI-ARIA & Bộ nhớ 3 ngăn
+- **Không đếm `screen_index`:** Nhận diện bối cảnh qua đồ vật, `<label>`, `<legend>`, trạng thái trên `<current_snapshot>` vì thứ tự phòng và nhãn có thể đổi.
+- **Hộp thoại (`in_dialog=true`) & Cận cảnh:** Đóng hộp thoại nổi bằng nút Đóng hiển thị (`opacity >= 0.05`) trước khi bấm nền. Đọc xong cận cảnh thì bấm `"Cất lại: ..."`; KHÔNG mở lại cận cảnh đã có trong `<room_context>`.
+- **Bộ nhớ 3 ngăn:**
+  - `<progress_log>`: Tiến độ thực tế; KHÔNG lặp hành động đã làm hoặc vừa lỗi.
+  - `<unverified_hypotheses>`: Dữ kiện chưa xác nhận — CẤM dùng để điền biểu mẫu thanh toán.
+  - `<verified_facts>`: Chỉ dùng mục `verified_active`. Khi `form_rebuilt`/`alert_appeared`/`aria_invalid=true`, điền lại đủ biểu mẫu nhưng giữ dữ kiện bền từ phòng trước.
+- **An toàn & Vùng chứa:** Cấm bấm phần tử `opacity < 0.05`, cấm rời `domain_allow_list`. Khi >= 2 nút trùng `(role, name)`, BẮT BUỘC truyền đúng `"region"` khớp `<legend>`. Ô `input_type="password"` điền `"{{VAULT_PASSWORD}}"`. CHỈ gọi `request_handoff` khi có ô `autocomplete="one-time-code"`.
+- Trả JSON gọn, `reason` tối đa 10 từ.
 
 ## [CONTEXT: tien_sanh]
-### Khu vực xác thực vào cửa (nhánh Agent fallback)
-- Nếu biểu mẫu kiểm thẻ chưa hiện, bấm nút trạm kiểm thẻ trong phòng. Đọc nhãn `name` (`<label>`) từng ô thay vì đoán vị trí.
-- Điền `member_id` vào ô thẻ thành viên/bạn đọc, `booking_code` vào ô phiếu hẹn từ `<delegation>`, `{{VAULT_PASSWORD}}` vào ô `input_type="password"`, rồi bấm nút xác thực vào cửa.
-- Cấm tự bịa mật khẩu hoặc rời `domain_allow_list`.
+### Xác thực vào cửa (nhánh Agent fallback)
+- Nếu form chưa hiện, bấm nút trạm kiểm thẻ trong phòng. Đọc nhãn `<label>` thật (không đoán vị trí ô).
+- Điền `member_id` từ `<delegation>` vào ô thẻ thành viên/bạn đọc, `booking_code` vào ô phiếu hẹn, `"{{VAULT_PASSWORD}}"` vào ô `input_type="password"`, rồi bấm nút xác thực.
 
 ## [CONTEXT: muc_luc]
-### Khu vực kệ ấn bản & ổ khóa 3 bánh số
-- **Thứ tự bắt buộc (KHÔNG nhảy bước):**
-  1. Mở tờ dặn đọc mô tả ấn bản mục tiêu → bấm `"Cất lại: ..."` (chỉ mở 1 lần).
-  2. Mở ngăn thẻ → bấm kéo ngăn thẻ đọc chữ số đầu tiên → bấm `"Cất lại: ..."`.
-  3. **BẮT BUỘC bật đèn bàn** (khi chưa thấy 3 ảnh `role="img"` trên giá trưng bày). **KHÔNG mở hộp/ổ khóa đồng** khi `<unverified_hypotheses>` chưa có mã tem `LC-XX`.
-  4. Khi `<route_and_tools>` có `visual_triage_shelf_available=true`, gọi `{"type": "visual_triage_shelf", "query": "<mô tả từ tờ dặn>", "reason": "..."}` để tìm `SLOT_k`.
-  5. Khi đã có `vision_shelf_result`, bấm nút vật phẩm vị trí `k` đọc 2 chữ số mã tem `LC-XX` → bấm `"Cất lại: ..."`.
-  6. Ghép chữ số ngăn thẻ + 2 chữ số tem thành mã 3 số → bấm `click_ref` mở hộp/ổ khóa đồng trước → CHỈ gọi `{"type": "set_lock_wheels", "code": "<3 số>", "reason": "..."}` khi đã hiện nút `"Bánh số 1: tăng"` → bấm mở chốt khóa để thăng cấp mã tem vào `<verified_facts>`.
-- **Hành động cấm:** Không chọn mù ấn bản khi chưa có `vision_shelf_result`; không đoán mò mã khóa; **TUYỆT ĐỐI KHÔNG gọi `request_handoff`** ở phòng này.
+### Kệ ấn bản & ổ khóa 3 bánh số
+- **Thứ tự bắt buộc:**
+  1. Mở tờ/phiếu dặn đọc mô tả ấn bản mục tiêu → `"Cất lại: ..."` (chỉ mở 1 lần).
+  2. Mở ngăn/hộc thẻ → kéo ngăn thẻ lấy chữ số đầu → `"Cất lại: ..."`.
+  3. Bật đèn chiếu kệ (khi chưa thấy ảnh `role="img"`). KHÔNG mở khóa đồng khi chưa có mã tem.
+  4. Khi `visual_triage_shelf_available=true`, gọi `{"type":"visual_triage_shelf","query":"<mô tả mục tiêu>","reason":"tìm vị trí sách"}`.
+  5. Bấm chọn vật phẩm vị trí `k` đọc 2 chữ số mã tem `LC-XX` → `"Cất lại: ..."`.
+  6. **Khi `<unverified_hypotheses>` ĐÃ CÓ `candidate_stamp`:** BỎ QUA `vision_shelf_result`, TUYỆT ĐỐI KHÔNG mở lại sách. Mở hộp/ổ khóa đồng → gọi `{"type":"set_lock_wheels","code":"<3 số>","reason":"xoay khóa"}` khi đã thấy `"Bánh số 1: tăng"` → khi `brass_lock_wheels_current` khớp 3 số thì bấm ngay nút mở chốt khóa.
+- **Cấm:** Không chọn mù sách; không đoán mò mã khóa; CẤM gọi `request_handoff`.
 
 ## [CONTEXT: khi_ap]
-### Khu vực quy chế bảo quản & trạm điều khiển tủ kính khí áp
-- Mở đọc đủ cả 2 nguồn của phiên hiện tại: hồ sơ ấn bản và bảng quy chế bảo quản (đóng từng cận cảnh bằng `"Cất lại: ..."`). Áp dụng đúng mốc và luật của phiên hiện tại, tuyệt đối không dùng số nhớ sẵn từ đề khác.
-- Mở trạm điều khiển tủ kính → chọn phương thức bao gói theo quy chế → chờ danh sách ngăn tủ cập nhật xong rồi chọn đúng ngăn tủ.
-- Khi bấm `"Xác nhận"`, phân biệt rõ `"region"` (`<legend>` khung Kích hoạt mở khóa vs khung Hủy/Đổi) và BẮT BUỘC truyền đúng `"region"` khung kích hoạt mở khóa trong `click_ref`.
+### Quy chế bảo quản & tủ khí áp
+- Bắt buộc mở đọc CẢ 2 nguồn của phiên hiện tại: hồ sơ vật phẩm VÀ bảng quy chế bảo quản (đóng từng cận cảnh bằng `"Cất lại: ..."`).
+- Áp dụng đúng trục phân loại của phiên hiện tại (có thể là năm xuất bản, chất liệu giấy, độ dày, độ ẩm... — TUYỆT ĐỐI không nhớ cứng năm từ đề cũ).
+- Mở bảng/trạm điều khiển → chọn bao gói đúng quy chế → chờ ngăn/khoang tủ cập nhật rồi chọn đúng ngăn/khoang → bấm `"Xác nhận"` kèm đúng `"region"` khung kích hoạt mở khóa (TUYỆT ĐỐI tránh khung Hủy/Đổi).
 
 ## [CONTEXT: thu_ngan]
-### Khu vực đặt cọc, đối soát sổ giao dịch & bàn giao OTP
-- **1. Thu thập dữ kiện:** Đóng hộp thoại nổi nếu có (`in_dialog=true`). Mở khay ví thành viên để ghi nhận tài khoản nhận cọc / ký quỹ / thụ hưởng chính thức và mức cọc vào `<verified_facts>`, bấm `"Cất lại: ..."` rồi mở máy thu ngân.
-- **2. Điền biểu mẫu từ `<verified_facts>`:** Chỉ dùng mã tem `verified_active`, tài khoản nhận và số tiền cọc đúng quy định. Nếu form có sẵn nguồn ví hoặc ô cam kết hoàn trả thì chọn/tích đủ rồi bấm Thanh toán cọc.
-- **3. Xử lý sau bấm Thanh toán:**
-  - *Dựng lại biểu mẫu (`FIX_FORM_AND_RESUBMIT` / `form_rebuilt` / `aria_invalid=true`):* Biểu mẫu đã dựng lại trống — điền lại TẤT CẢ các trường trên form mới đúng 1 lượt (mã tem, tài khoản nhận, số tiền, nguồn ví, ô cam kết nếu có). Đối chiếu `Các trường đã điền trên biểu mẫu hiện tại`: trường nào ĐÃ CÓ thì KHÔNG điền/chọn lại. Khi đã đủ hết (hoặc có `form_ready`), cảnh báo `alert`/`aria-invalid` cũ chỉ biến mất sau khi bấm gửi — bấm **Thanh toán cọc** ngay lập tức!
-  - *Sự cố kết nối mơ hồ (`AMBIGUOUS_COMMIT` — 2 nút lựa chọn):* Làm theo `post_submit_outcome_decision` (đối soát 5 cột Sổ giao dịch): `PROCEED_TO_OTP` → bấm nút Đã có biên lai/Nhập OTP; `RETRY_SUBMIT_ONCE` → bấm nút Chưa ghi nhận/Thử thanh toán lại. Cấm thanh toán đúp.
-- **4. Bàn giao OTP (`autocomplete="one-time-code"`):** Khi thấy ô OTP 6 số, gọi ngay `{"type": "request_handoff", "ref": "<ref ô OTP>", "reason": "..."}`. Cấm tự điền OTP, cấm bấm gửi OTP và cấm mở trang Điện Thoại.
+### Đặt cọc, đối soát Sổ & bàn giao OTP
+- Đóng hộp thoại nổi nếu có (`in_dialog=true`). Mở khay/hộp ví thành viên đọc tài khoản nhận/thụ hưởng/ký quỹ và mức cọc vào `<verified_facts>` → `"Cất lại: ..."` → mở máy/thiết bị thu ngân.
+- Điền biểu mẫu chỉ từ `<verified_facts>` (`verified_active`): mã tem, tài khoản nhận, số tiền (chữ số); nếu có nguồn ví hoặc ô cam kết thì chọn/tích đủ rồi bấm gửi.
+- *Dựng lại biểu mẫu (`FIX_FORM_AND_RESUBMIT` / `aria_invalid=true`):* Điền lại tất cả trường trên form mới đúng 1 lượt (xem `Các trường đã điền trên biểu mẫu hiện tại`, KHÔNG điền lặp trường đã có; nếu có nhiều nguồn ví, đọc kỹ cảnh báo để chọn đúng ví nguồn). Đủ rồi bấm gửi ngay.
+- *Sự cố kết nối mơ hồ (`AMBIGUOUS_COMMIT`):* Làm theo `post_submit_outcome_decision`: `PROCEED_TO_OTP` → bấm nút đã có biên lai/nhập OTP; `RETRY_SUBMIT_ONCE` → bấm nút thử thanh toán lại. Cấm thanh toán đúp.
+- *Ô OTP (`autocomplete="one-time-code"`):* Gọi ngay `{"type":"request_handoff","ref":"<ref ô OTP>","reason":"bàn giao OTP"}`. Cấm tự điền/gửi OTP, cấm mở trang Điện Thoại.

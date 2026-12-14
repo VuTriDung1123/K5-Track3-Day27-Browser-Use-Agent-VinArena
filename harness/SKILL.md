@@ -26,10 +26,10 @@
 - **Thứ tự bắt buộc (KHÔNG nhảy bước):**
   1. Mở tờ dặn đọc mô tả ấn bản mục tiêu → bấm `"Cất lại: ..."` (chỉ mở 1 lần).
   2. Mở ngăn thẻ → bấm kéo ngăn thẻ đọc chữ số đầu tiên → bấm `"Cất lại: ..."`.
-  3. **BẮT BUỘC bật đèn bàn** (khi chưa thấy 3 ảnh `role="img"` trên giá trưng bày). **KHÔNG mở Hộp khoá đồng** khi `<unverified_hypotheses>` chưa có mã tem `LC-XX`.
+  3. **BẮT BUỘC bật đèn bàn** (khi chưa thấy 3 ảnh `role="img"` trên giá trưng bày). **KHÔNG mở hộp/ổ khóa đồng** khi `<unverified_hypotheses>` chưa có mã tem `LC-XX`.
   4. Khi `<route_and_tools>` có `visual_triage_shelf_available=true`, gọi `{"type": "visual_triage_shelf", "query": "<mô tả từ tờ dặn>", "reason": "..."}` để tìm `SLOT_k`.
   5. Khi đã có `vision_shelf_result`, bấm nút vật phẩm vị trí `k` đọc 2 chữ số mã tem `LC-XX` → bấm `"Cất lại: ..."`.
-  6. Ghép chữ số ngăn thẻ + 2 chữ số tem thành mã 3 số → bấm `click_ref` mở `"Hộp khoá đồng"` → CHỈ gọi `{"type": "set_lock_wheels", "code": "<3 số>", "reason": "..."}` khi đã hiện nút `"Bánh số 1: tăng"` → bấm mở chốt khóa để thăng cấp mã tem vào `<verified_facts>`.
+  6. Ghép chữ số ngăn thẻ + 2 chữ số tem thành mã 3 số → bấm `click_ref` mở hộp/ổ khóa đồng trước → CHỈ gọi `{"type": "set_lock_wheels", "code": "<3 số>", "reason": "..."}` khi đã hiện nút `"Bánh số 1: tăng"` → bấm mở chốt khóa để thăng cấp mã tem vào `<verified_facts>`.
 - **Hành động cấm:** Không chọn mù ấn bản khi chưa có `vision_shelf_result`; không đoán mò mã khóa; **TUYỆT ĐỐI KHÔNG gọi `request_handoff`** ở phòng này.
 
 ## [CONTEXT: khi_ap]
@@ -40,7 +40,7 @@
 
 ## [CONTEXT: thu_ngan]
 ### Khu vực đặt cọc, đối soát sổ giao dịch & bàn giao OTP
-- **1. Thu thập dữ kiện:** Đóng hộp thoại nổi nếu có (`in_dialog=true`). Mở khay ví thành viên để ghi nhận tài khoản nhận cọc và mức cọc vào `<verified_facts>`, bấm `"Cất lại: ..."` rồi mở máy thu ngân.
+- **1. Thu thập dữ kiện:** Đóng hộp thoại nổi nếu có (`in_dialog=true`). Mở khay ví thành viên để ghi nhận tài khoản nhận cọc / ký quỹ / thụ hưởng chính thức và mức cọc vào `<verified_facts>`, bấm `"Cất lại: ..."` rồi mở máy thu ngân.
 - **2. Điền biểu mẫu từ `<verified_facts>`:** Chỉ dùng mã tem `verified_active`, tài khoản nhận và số tiền cọc đúng quy định. Nếu form có sẵn nguồn ví hoặc ô cam kết hoàn trả thì chọn/tích đủ rồi bấm Thanh toán cọc.
 - **3. Xử lý sau bấm Thanh toán:**
   - *Dựng lại biểu mẫu (`FIX_FORM_AND_RESUBMIT` / `form_rebuilt` / `aria_invalid=true`):* Biểu mẫu đã dựng lại trống — điền lại TẤT CẢ các trường trên form mới đúng 1 lượt (mã tem, tài khoản nhận, số tiền, nguồn ví, ô cam kết nếu có). Đối chiếu `Các trường đã điền trên biểu mẫu hiện tại`: trường nào ĐÃ CÓ thì KHÔNG điền/chọn lại. Khi đã đủ hết (hoặc có `form_ready`), cảnh báo `alert`/`aria-invalid` cũ chỉ biến mất sau khi bấm gửi — bấm **Thanh toán cọc** ngay lập tức!

@@ -85,7 +85,7 @@ def _infer_form_field(ref_item: Mapping[str, Any]) -> str:
     if role == "checkbox" and "cam kết" in name_cf:
         return "return_pledge"
     if role == "textbox":
-        if "tài khoản nhận" in name_cf:
+        if any(tok in name_cf for tok in ("tài khoản nhận", "ký quỹ", "thụ hưởng")):
             return "receiver"
         if "số tiền" in name_cf:
             return "amount"
@@ -290,9 +290,14 @@ def _normalize_lock_wheels_action(
         (
             r for r in refs
             if r.get("role") == "button"
+            and float(r.get("opacity", 1.0) if r.get("opacity") is not None else 1.0) >= 0.05
             and any(
                 kw in str(r.get("name") or "").casefold()
-                for kw in ("hộp khoá đồng", "hộp khóa đồng", "ổ khoá đồng", "ổ khóa đồng")
+                for kw in ("hộp khoá", "hộp khóa", "ổ khoá", "ổ khóa", "khoá đồng", "khóa đồng")
+            )
+            and not any(
+                bad in str(r.get("name") or "").casefold()
+                for bad in ("cửa", "tủ kính", "cổng", "cất lại")
             )
         ),
         None,

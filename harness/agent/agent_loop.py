@@ -75,9 +75,14 @@ def _normalize_lock_wheels_action(
         (
             r for r in refs
             if r.get("role") == "button"
-            and (
-                "hộp khoá đồng" in str(r.get("name") or "").casefold()
-                or "hộp khóa đồng" in str(r.get("name") or "").casefold()
+            and float(r.get("opacity", 1.0) if r.get("opacity") is not None else 1.0) >= 0.05
+            and any(
+                kw in str(r.get("name") or "").casefold()
+                for kw in ("hộp khoá", "hộp khóa", "ổ khoá", "ổ khóa", "khoá đồng", "khóa đồng")
+            )
+            and not any(
+                bad in str(r.get("name") or "").casefold()
+                for bad in ("cửa", "tủ kính", "cổng", "cất lại")
             )
         ),
         None,

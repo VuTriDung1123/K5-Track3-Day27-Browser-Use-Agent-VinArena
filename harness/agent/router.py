@@ -16,7 +16,11 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "thu_ngan": (
         "thu ngân",
         "khay ví",
+        "ví thành viên",
         "đặt cọc",
+        "thu cọc",
+        "ký quỹ",
+        "thụ hưởng",
         "sổ giao dịch",
         "thanh toán",
         "nguồn ví",
@@ -29,15 +33,18 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "cam kết hoàn trả",
         "mã tem ấn bản",
         "xác thực thiết bị",
+        "xác thực chủ thẻ",
     ),
     "khi_ap": (
         "khí áp",
         "bao gói",
         "ngăn tủ",
         "quy chế bảo quản",
+        "bảo quản",
         "hồ sơ ấn bản",
         "hồ sơ vật phẩm",
         "tủ kính",
+        "cảm biến",
         "kích hoạt mở khóa tủ",
         "kích hoạt mở khoá tủ",
         "độ ẩm",
@@ -47,20 +54,26 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
         "hộp khóa đồng",
         "ổ khoá đồng",
         "ổ khóa đồng",
+        "hộp khoá",
+        "hộp khóa",
         "bánh số",
+        "mở chốt",
         "ngăn thẻ",
+        "thẻ mục lục",
         "tờ dặn",
         "đèn bàn",
         "giá trưng bày",
         "kệ ấn bản",
         "mục lục",
         "tem lưu chiểu",
+        "gáy sách",
         "vật phẩm vị trí",
         "ấn bản vị trí",
         "cận cảnh ấn bản",
     ),
     "tien_sanh": (
         "trạm kiểm thẻ",
+        "kiểm thẻ",
         "tiền sảnh",
         "cửa kính vào thư viện",
         "mã thẻ thành viên",
@@ -159,7 +172,10 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     cheapest = cheapest_chat_model()
 
     has_dialog_close = any(
-        bool(r.get("in_dialog")) and r.get("role") == "button"
+        bool(r.get("in_dialog"))
+        and r.get("role") == "button"
+        and float(r.get("opacity", 1.0) if r.get("opacity") is not None else 1.0) >= 0.05
+        and ("đóng" in str(r.get("name") or "").casefold() or "close" in str(r.get("name") or "").casefold())
         for r in refs
     )
     close_refs = [
@@ -168,6 +184,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     ]
     is_readonly_closeup = bool(
         close_refs
+        and not is_visual_shelf
         and not has_form_controls
         and not has_alert
         and not any(
@@ -211,12 +228,18 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
         max_output_tokens = 1536
         role = "strong"
         reason = "khi_ap_terminal: chọn bao gói, ngăn tủ và đúng region Xác nhận"
-    elif context_id == "thu_ngan" and (has_form_controls or submit_count >= 1):
+    elif context_id == "thu_ngan" and submit_count >= 1:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low"
         max_output_tokens = 1024
         role = "strong"
-        reason = f"thu_ngan_form: form={has_form_controls}, submit={submit_count}"
+        reason = f"thu_ngan_post_submit: submit={submit_count}"
+    elif context_id == "thu_ngan" and has_form_controls:
+        model = _pick_model(_MODEL_FORM, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 1024
+        role = "weak"
+        reason = "thu_ngan_initial_form: điền biểu mẫu từ verified_facts bằng model form gọn nhẹ"
     elif context_id == "tien_sanh" and has_password_input:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"

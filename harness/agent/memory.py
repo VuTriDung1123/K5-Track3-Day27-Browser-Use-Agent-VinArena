@@ -20,7 +20,7 @@ _WALLET_CLOSE_RE = re.compile(r"cất\s+lại:.*(?:khay\s+ví|thẻ\s+ví|ví\s+
 _CODE_TOKEN = r"(?:[A-Z]{2,8}(?:-[A-Z0-9]+)*-\d+|[A-Z]{2,8}(?:-(?:(?!(?i:copy|đã\s*copy|sao\s*chép)\b|[A-Z][a-z])[A-Z0-9])+)+)"
 _CODE_END_GUARD = r"(?=(?i:copy|đã\s*copy|sao\s*chép)|[A-Z][a-z]|[^A-Za-z0-9_-]|$)"
 _RECEIVER_LABELED_RE = re.compile(
-    r"(?i:tài\s+khoản\s+nhận(?:\s+cọc)?(?:\s+chính\s+thức)?(?:[^\n:]{0,40}?))[\s:]*"
+    r"(?i:tài\s+khoản(?:\s+(?:nhận(?:\s+cọc)?|thu(?:\s+cọc|\s+ký\s+quỹ)?|thụ\s+hưởng|ký\s+quỹ))?(?:\s+chính\s+thức)?(?:[^\n:]{0,45}?))[\s:]*"
     + f"({_CODE_TOKEN}){_CODE_END_GUARD}",
 )
 _RECEIVER_TK_RE = re.compile(
@@ -392,10 +392,17 @@ def _update_stamp_lifecycle(
         r.get("role") in _FORM_ROLES or r.get("tag") in _FORM_TAGS
         for r in refs
     )
-    is_book_closeup = any(
-        r.get("role") == "button" and _BOOK_CLOSE_BTN_RE.search(str(r.get("name") or ""))
-        for r in refs
-    ) or (bool(_BOOK_CLOSEUP_RE.search(text)) and not has_form_controls)
+    is_book_closeup = (
+        any(
+            r.get("role") == "button" and _BOOK_CLOSE_BTN_RE.search(str(r.get("name") or ""))
+            for r in refs
+        )
+        or any(
+            r.get("role") == "img" and "(cận cảnh)" in str(r.get("name") or "").casefold()
+            for r in refs
+        )
+        or (bool(_BOOK_CLOSEUP_RE.search(text)) and not has_form_controls)
+    )
 
     if is_book_closeup and not is_explicitly_unlocked:
         m_book = _STAMP_RE.search(text)

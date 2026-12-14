@@ -247,7 +247,7 @@ def _extract_wallet_and_drawer_facts(
         _put_verified(
             memory,
             "drawer_digit",
-            m_digit.group(1),
+            f"Ngăn kệ số: {m_digit.group(1)}",
             durability="durable",
             channel="dom_text",
             step=step,

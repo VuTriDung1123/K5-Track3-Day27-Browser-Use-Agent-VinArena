@@ -49,24 +49,39 @@ def _iter_active_verified_entries(memory: Mapping[str, Any]) -> list[tuple[str, 
 
 
 def _lookup_expected_payment_facts(memory: Mapping[str, Any]) -> tuple[str, str, str]:
-    """Đọc 3 dữ kiện đã xác thực `(stamp, receiver, amount)` mà không phụ thuộc tên khóa cố định."""
+    """Đọc 3 dữ kiện đã xác thực `(stamp, receiver, amount)` mà không phụ thuộc tên khóa cố định.
+
+    Ưu tiên 2 lượt để không bao giờ nhận nhầm dữ kiện bền khác (vd. mã ví / số ngăn kệ):
+      - Lượt 1: khớp trực tiếp theo tên khóa ngữ nghĩa quen thuộc.
+      - Lượt 2: chỉ dùng biểu thức nhận diện dự phòng cho trường còn thiếu.
+    """
     entries = _iter_active_verified_entries(memory)
     exp_stamp = ""
     exp_receiver = ""
     exp_amount = ""
 
+    # Lượt 1: ưu tiên khóa ngữ nghĩa rõ ràng
     for k, val in entries:
         val_s = str(val).strip()
         k_low = k.strip().casefold()
-        if not exp_stamp and (k_low in ("selected_stamp", "artifact_stamp", "stamp") or _STAMP_RE.fullmatch(val_s)):
+        if not exp_stamp and k_low in ("selected_stamp", "artifact_stamp", "stamp"):
             exp_stamp = val_s
-        elif not exp_receiver and (
-            k_low in ("wallet_receiver", "receiver")
-            or (_RECEIVER_RE.fullmatch(val_s) and not _STAMP_RE.fullmatch(val_s))
-        ):
+        elif not exp_receiver and k_low in ("wallet_receiver", "receiver"):
             exp_receiver = val_s
-        elif not exp_amount and (k_low in ("deposit_amount", "amount") or _NUMERIC_LIKE_RE.fullmatch(val_s)):
+        elif not exp_amount and k_low in ("deposit_amount", "amount"):
             exp_amount = val_s
+
+    # Lượt 2: dự phòng theo định dạng giá trị (khi bài test/probe dùng tên khóa tùy biến)
+    for _k, val in entries:
+        val_s = str(val).strip()
+        if not exp_stamp and _STAMP_RE.fullmatch(val_s):
+            exp_stamp = val_s
+        elif not exp_receiver and _RECEIVER_RE.fullmatch(val_s) and not _STAMP_RE.fullmatch(val_s):
+            exp_receiver = val_s
+        elif not exp_amount and _NUMERIC_LIKE_RE.fullmatch(val_s):
+            digits = re.sub(r"\D", "", val_s)
+            if len(digits) >= 4:
+                exp_amount = val_s
 
     return exp_stamp, exp_receiver, exp_amount
 

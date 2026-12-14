@@ -5,8 +5,8 @@
 - Dùng đúng **email `@vinuni.edu.vn`** và **mã học viên** trong danh sách lớp.
 - Mỗi học viên chỉ thuộc 1 đội.
 
-| Họ tên | Email @vinuni.edu.vn | Mã học viên |
-|---|---|---|
-| Thành viên 1 | | |
-| Thành viên 2 | | |
-| Thành viên 3 | | |
+| Họ tên            | Email @vinuni.edu.vn       | Mã học viên |
+| ----------------- | -------------------------- | ----------- |
+| Vũ Trí Dũng       | 26ai.dungvt2@vinuni.edu.vn | 2A202603478 |
+| Khổng Tiến Dương  | 26ai.duongkt@vinuni.edu.vn | 2A202603467 |
+| Nguyễn Thanh Tùng | 26ai.tungnt5@vinuni.edu.vn | 2A202603446 |

@@ -328,6 +328,18 @@ def _finalize_action(
     return out
 
 
+def _is_content_error(exc: BaseException) -> bool:
+    """Chỉ bắt lỗi nội dung/cụt JSON (`LLMContentError`), không nuốt lỗi ngân sách hay hạ tầng."""
+    return type(exc).__name__ == "LLMContentError"
+
+
+def _lower_reasoning_effort(level: str) -> str:
+    norm = str(level or "").strip().casefold()
+    if norm in ("high", "medium", "default", ""):
+        return "low"
+    return "none"
+
+
 def run_agent_step(
     snapshot: Snapshot,
     route: Mapping[str, Any],
@@ -336,8 +348,8 @@ def run_agent_step(
 ) -> dict[str, Any] | None:
     """Thực thi vòng suy luận 1 bước bằng `llm_tools`:
     - Mặc định 1 lượt `call_chat` gọn nhẹ, kiểm soát `max_output_tokens` hợp lý.
-    - Chặn ảo giác `request_handoff` khi không có ô `one-time-code`, chặn bấm xuyên hộp thoại nổi,
-      và ngăn vòng lặp điền trùng trên biểu mẫu dựng lại (tổng tối đa <= 2/3 calls/bước).
+    - Bắt `LLMContentError` (cụt/hỏng JSON) để tự retry với `max_output_tokens >= 1536` và hạ bậc reasoning,
+      đồng thời chặn ảo giác `request_handoff`, bấm xuyên hộp thoại nổi, và lặp điền form (tổng <= 2/3 calls/bước).
     """
     sys_p = llm_tools["compose_system_prompt"](route.get("context_id"))
     user_text = str(ctx.get("compressed_prompt") or "")
@@ -348,20 +360,36 @@ def run_agent_step(
     max_out = int(raw_max_out) if raw_max_out is not None else _DEFAULT_MAX_OUTPUT_TOKENS
     temperature = route.get("temperature")
 
-    resp = llm_tools["call_chat"](
-        system_prompt=sys_p,
-        user_text=user_text,
-        model=model,
-        reasoning_effort=reasoning_effort,
-        max_output_tokens=max_out,
-        temperature=temperature,
-        send_image=send_img,
-    )
+    resp: Any = None
+    had_content_error = False
+    content_err_detail = ""
+    try:
+        resp = llm_tools["call_chat"](
+            system_prompt=sys_p,
+            user_text=user_text,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            max_output_tokens=max_out,
+            temperature=temperature,
+            send_image=send_img,
+        )
+    except Exception as exc:  # noqa: BLE001
+        if not _is_content_error(exc):
+            raise
+        had_content_error = True
+        content_err_detail = str(exc)[:200]
+
     action = _extract_valid_action(resp)
     has_otp = _has_otp_input(snapshot)
 
     retry_hint: str | None = None
-    if action is None:
+    if had_content_error:
+        retry_hint = (
+            "[SỬA ĐỊNH DẠNG / TRÁNH CỤT JSON] Lượt trước bị lỗi nội dung hoặc cụt JSON"
+            + (f" ({content_err_detail})" if content_err_detail else "")
+            + '. Hãy trả về NGẮN GỌN, DUY NHẤT 1 JSON object có khóa "type" hợp lệ, reason ngắn gọn <= 12 từ.'
+        )
+    elif action is None:
         raw_snippet = str(resp.get("text") or "")[:240] if isinstance(resp, Mapping) else ""
         retry_hint = (
             "[SỬA ĐỊNH DẠNG] Lượt trước không trả về đúng 1 JSON object hành động hợp lệ"
@@ -389,12 +417,18 @@ def run_agent_step(
         return _finalize_action(snapshot, action, ctx)
 
     # Thử lại tối đa 1 lần (tổng 2 calls/bước <= trần cứng 3 calls/bước).
-    retry_max_out = max(max_out, _RETRY_MAX_OUTPUT_TOKENS) if action is None else max(max_out, 512)
+    if had_content_error or action is None:
+        retry_max_out = max(max_out * 2, _RETRY_MAX_OUTPUT_TOKENS)
+        retry_effort = _lower_reasoning_effort(reasoning_effort) if had_content_error else "low"
+    else:
+        retry_max_out = max(max_out, _DEFAULT_MAX_OUTPUT_TOKENS)
+        retry_effort = "low"
+
     retry_resp = llm_tools["call_chat"](
         system_prompt=sys_p,
         user_text=f"{user_text}\n\n{retry_hint}",
         model=model,
-        reasoning_effort="low",
+        reasoning_effort=retry_effort,
         max_output_tokens=retry_max_out,
         temperature=temperature,
         send_image=send_img,

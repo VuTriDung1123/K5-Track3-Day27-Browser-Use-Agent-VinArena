@@ -225,80 +225,80 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     if failures >= 3 and budget_remaining >= 0.08:
         model = _pick_model(_MODEL_BACKUP, available, cheapest)
         reasoning_effort = "medium"
-        max_output_tokens = 1024
+        max_output_tokens = 1536
         role = "strong"
         reason = f"escalate_backup: consecutive_failures={failures}"
     elif failures >= 2 or upgrade_requested:
         model = _pick_model(_MODEL_STRONG, available, cheapest)
         reasoning_effort = "medium"
-        max_output_tokens = 1024
+        max_output_tokens = 1536
         role = "strong"
         reason = f"escalate_strong: failures={failures}, upgrade={upgrade_requested}"
     elif failures == 1:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "medium"
-        max_output_tokens = 1024
+        max_output_tokens = 1536
         role = "strong"
         reason = f"escalate_mid_retry: context={context_id}"
     elif has_otp_input:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 384
+        max_output_tokens = 1024
         role = "strong"
         reason = "otp_handoff_guard: bàn giao chủ thẻ gọn nhẹ"
     elif has_ambiguous_buttons:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 512
+        max_output_tokens = 1024
         role = "strong"
         reason = "thu_ngan_ambiguous: chọn đúng nút theo kết luận đối soát Sổ 5 cột"
     elif context_id == "khi_ap" and has_combobox:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low" if has_cabinet_select else "medium"
-        max_output_tokens = 768 if reasoning_effort == "low" else 1280
+        max_output_tokens = 1024 if reasoning_effort == "low" else 1536
         role = "strong"
         reason = f"khi_ap_terminal: cabinet_open={has_cabinet_select}"
     elif context_id == "thu_ngan" and (has_form_controls or has_alert or has_invalid):
         if form_ready_after_refill:
             model = _pick_model(_MODEL_FORM, available, cheapest)
             reasoning_effort = "low"
-            max_output_tokens = 384
+            max_output_tokens = 1024
             role = "weak"
             reason = "thu_ngan_form_ready: đã điền đủ form dựng lại -> bấm thanh toán"
         else:
             model = _pick_model(_MODEL_FORM, available, cheapest)
             reasoning_effort = "low"
-            max_output_tokens = 512
+            max_output_tokens = 1024
             role = "weak"
             reason = f"thu_ngan_form_fill: alert={has_alert}, invalid={has_invalid}"
     elif has_alert or has_invalid:
         model = _pick_model(_MODEL_MID, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 768
+        max_output_tokens = 1024
         role = "strong"
         reason = f"alert_or_invalid: context={context_id}"
     elif context_id == "tien_sanh" and has_password_input:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 512
+        max_output_tokens = 1024
         role = "weak"
         reason = "checkin_fallback_form: dùng model form gọn nhẹ"
     elif is_muc_luc_prop_choice:
         model = _pick_model(_MODEL_FORM, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 512
+        max_output_tokens = 1024
         role = "weak"
         reason = "muc_luc_plan: chọn đúng thứ tự bật đèn trước hộp khóa đồng"
     elif (is_readonly_closeup or has_dialog_close) and failures == 0:
         model = _pick_model(_MODEL_LIGHT, available, cheapest)
         reasoning_effort = "none"
-        max_output_tokens = 384
+        max_output_tokens = 512
         role = "weak"
         reason = f"trivial_close: context={context_id}"
     else:
         model = _pick_model(_MODEL_LIGHT, available, cheapest)
         reasoning_effort = "low"
-        max_output_tokens = 512
+        max_output_tokens = 1024
         role = "weak"
         reason = f"light_step: context={context_id}, visual_shelf={is_visual_shelf}"
 

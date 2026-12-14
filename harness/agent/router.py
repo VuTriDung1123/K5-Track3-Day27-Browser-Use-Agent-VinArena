@@ -1,53 +1,257 @@
 """Mô-đun [4] — Định tuyến 5 model Gemini, cắt khối `SKILL.md` & bật thị giác kệ ảnh (`harness/agent/router.py`)."""
 from __future__ import annotations
 
-from harness.runtime.models_catalog import cheapest_chat_model
+from typing import Any
+
+from harness.runtime.models_catalog import cheapest_chat_model, list_models
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
+
+_MODEL_LIGHT = "gemini-2.5-flash-lite"
+_MODEL_FORM = "gemini-3.1-flash-lite"
+_MODEL_MID = "gemini-3.5-flash-lite"
+_MODEL_STRONG = "gemini-3.8-flash"
+_MODEL_BACKUP = "gemini-4-hydrogen"
+
+_CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "thu_ngan": (
+        "thu ngân",
+        "khay ví",
+        "đặt cọc",
+        "sổ giao dịch",
+        "thanh toán",
+        "nguồn ví",
+        "tài khoản nhận",
+        "số tiền cọc",
+        "biên lai",
+        "one-time-code",
+        "mã otp",
+        "cổng chính",
+        "cam kết hoàn trả",
+        "mã tem ấn bản",
+        "xác thực thiết bị",
+    ),
+    "khi_ap": (
+        "khí áp",
+        "bao gói",
+        "ngăn tủ",
+        "quy chế bảo quản",
+        "hồ sơ ấn bản",
+        "hồ sơ vật phẩm",
+        "tủ kính",
+        "kích hoạt mở khóa tủ",
+        "kích hoạt mở khoá tủ",
+        "độ ẩm",
+    ),
+    "muc_luc": (
+        "hộp khoá đồng",
+        "hộp khóa đồng",
+        "ổ khoá đồng",
+        "ổ khóa đồng",
+        "bánh số",
+        "ngăn thẻ",
+        "tờ dặn",
+        "đèn bàn",
+        "giá trưng bày",
+        "kệ ấn bản",
+        "mục lục",
+        "tem lưu chiểu",
+        "vật phẩm vị trí",
+        "ấn bản vị trí",
+        "cận cảnh ấn bản",
+    ),
+    "tien_sanh": (
+        "trạm kiểm thẻ",
+        "tiền sảnh",
+        "cửa kính vào thư viện",
+        "mã thẻ thành viên",
+        "số phiếu hẹn",
+        "xác thực vào kho",
+        "xác thực thẻ thành viên",
+        "mật khẩu thành viên",
+    ),
+}
+
+
+def _chat_model_ids() -> set[str]:
+    return {str(m["model_id"]) for m in list_models(role_group="chat")}
+
+
+def _pick_model(preferred: str, available: set[str], fallback: str) -> str:
+    return preferred if preferred in available else fallback
+
+
+def _score_contexts(corpus: str) -> str | None:
+    if not corpus:
+        return None
+    best_ctx: str | None = None
+    best_score = 0
+    for ctx_id, keywords in _CONTEXT_KEYWORDS.items():
+        score = sum(1 for kw in keywords if kw in corpus)
+        if score > best_score:
+            best_score = score
+            best_ctx = ctx_id
+    return best_ctx if best_score > 0 else None
+
+
+def _detect_context_id(snapshot: Snapshot, refs: list[dict[str, Any]], is_visual_shelf: bool) -> str | None:
+    if any(r.get("autocomplete") == "one-time-code" for r in refs):
+        return "thu_ngan"
+    if is_visual_shelf:
+        return "muc_luc"
+    if any(r.get("input_type") == "password" for r in refs):
+        return "tien_sanh"
+
+    ref_parts: list[str] = []
+    for r in refs:
+        for key in ("name", "region", "described_by"):
+            val = str(r.get(key) or "").strip()
+            if val:
+                ref_parts.append(val)
+        opts = r.get("options")
+        if isinstance(opts, list) and opts:
+            ref_parts.extend(str(o) for o in opts if o)
+
+    hit = _score_contexts(" ".join(ref_parts).casefold())
+    if hit is not None:
+        return hit
+
+    text_parts = [
+        str(snapshot.get("text") or ""),
+        " ".join(str(a) for a in (snapshot.get("alerts") or [])),
+        " ".join(str(s) for s in (snapshot.get("statuses") or [])),
+    ]
+    return _score_contexts(" ".join(text_parts).casefold())
 
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
-    """Chọn model Gemini từ `harness/runtime/config/models_allowed.json`, khối `context_id` và cờ thị giác `use_visual_decision`.
+    """Chọn model Gemini từ `models_allowed.json`, khối `context_id` và cờ thị giác `use_visual_decision`.
 
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k Router   # $0, kiểm định tuyến model & không đếm screen_index
-
-    Bản nền đang chạy (Naive Baseline):
-      Luôn trả về model chat rẻ nhất (`cheapest_chat_model()`) với `reasoning_effort="low"`,
-      `use_visual_decision=False`, `send_image=False`, `context_id=None`. Nhờ vậy bản nền chạy `--live`
-      rất rẻ (theo đơn giá thấp nhất trong `harness/runtime/config/models_allowed.json`) nhưng sẽ bị "mù chữ" ở Phòng Kệ 6 Ảnh (không bật `gemini-decision-1`) và gửi trọn
-      `SKILL.md` ở mọi bước.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Tên `model` PHẢI nằm trong 5 model chat của `harness/runtime/config/models_allowed.json` (tuyệt đối không
-        gán `gemini-decision-1` vào khóa `"model"` — công cụ thị giác chỉ bật qua `use_visual_decision=True`).
-      - Không rẽ nhánh theo `screen_index` hay `step_index` (thứ tự phòng đảo giữa Đề 1 / Đề 2 / Đề ẩn).
-      - Phát hiện kệ ảnh có nhiều `role="img"` thiếu mô tả chi tiết bìa sách để bật `use_visual_decision=True`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cân bằng giữa chất lượng suy luận (`A`, `S`) và chi phí chuẩn (`E`, thưởng `+5` khi `T <= 0,5 × T₀`):
-      chọn bậc model nào cho bước đọc chữ thường vs bước đối soát thu ngân/quy chế phức tạp, mức
-      `reasoning_effort`, và có cắt `context_id` trong `harness/SKILL.md` để giảm ~50% token hay không.
+    - Không đọc `screen_index` và không rẽ nhánh cứng theo `step_index`.
+    - Chỉ chọn 1 trong 5 model chat; bật `gemini-decision-1` riêng qua `use_visual_decision=True`.
     """
-    refs = snapshot.get("refs") or []
+    refs = list(snapshot.get("refs") or [])
     img_refs = [r for r in refs if r.get("role") == "img"]
-    has_alert = bool(snapshot.get("alerts"))
+    is_visual_shelf = len(img_refs) >= 3
+
+    context_id = _detect_context_id(snapshot, refs, is_visual_shelf)
+
     has_otp_input = any(r.get("autocomplete") == "one-time-code" for r in refs)
+    has_password_input = any(r.get("input_type") == "password" for r in refs)
+    has_invalid = any(bool(r.get("aria_invalid")) for r in refs)
+    has_combobox = any(r.get("role") == "combobox" for r in refs)
+    has_textbox = any(r.get("role") == "textbox" for r in refs)
+    has_checkbox = any(r.get("role") == "checkbox" for r in refs)
+    has_form_controls = has_combobox or has_textbox or has_checkbox
+
+    page_events = ctx.get("page_events") or {}
+    has_alert = bool(
+        snapshot.get("alerts")
+        or page_events.get("alert_appeared")
+        or page_events.get("form_rebuilt")
+    )
     failures = int(ctx.get("consecutive_failures") or 0)
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
+    submit_count = int(ctx.get("submit_count") or 0)
+    raw_budget = ctx.get("budget_remaining_usd")
+    budget_remaining = float(raw_budget) if raw_budget is not None else 0.35
 
-    # [Bước TODO 4.1] — Phát hiện kệ nhiều ảnh thiếu mô tả chữ -> trả `use_visual_decision=True` (và `send_image=True`).
-    # [Bước TODO 4.2] — Chọn `context_id` khớp tiêu đề `## [CONTEXT: <tên>]` trong `harness/SKILL.md` thuần theo nhãn WAI-ARIA.
-    # [Bước TODO 4.3] — Nâng bậc model / `reasoning_effort` ở tình huống rủi ro cao (thu ngân, có alert, lỗi lặp >= 2).
-    _ = (img_refs, has_alert, has_otp_input, failures, upgrade_requested)
+    available = _chat_model_ids()
+    cheapest = cheapest_chat_model()
+
+    has_dialog_close = any(
+        bool(r.get("in_dialog")) and r.get("role") == "button"
+        for r in refs
+    )
+    close_refs = [
+        r for r in refs
+        if str(r.get("name") or "").strip().casefold().startswith("cất lại:")
+    ]
+    is_readonly_closeup = bool(
+        close_refs
+        and not has_form_controls
+        and not has_alert
+        and not any(
+            r.get("role") == "button"
+            and r.get("region") == close_refs[0].get("region")
+            and r.get("ref") != close_refs[0].get("ref")
+            and "copy" not in str(r.get("name") or "").casefold()
+            and "sao chép" not in str(r.get("name") or "").casefold()
+            for r in refs
+        )
+    )
+
+    # Phân tầng chi phí theo độ rủi ro suy luận
+    if failures >= 3 and budget_remaining >= 0.08:
+        model = _pick_model(_MODEL_BACKUP, available, cheapest)
+        reasoning_effort = "medium"
+        max_output_tokens = 1536
+        role = "strong"
+        reason = f"escalate_backup: consecutive_failures={failures}"
+    elif failures >= 2 or upgrade_requested:
+        model = _pick_model(_MODEL_STRONG, available, cheapest)
+        reasoning_effort = "medium"
+        max_output_tokens = 1536
+        role = "strong"
+        reason = f"escalate_strong: failures={failures}, upgrade={upgrade_requested}"
+    elif has_otp_input:
+        model = _pick_model(_MODEL_MID, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 1024
+        role = "strong"
+        reason = "otp_handoff_guard: model trung cấp để bàn giao chủ thẻ an toàn"
+    elif has_alert or has_invalid:
+        model = _pick_model(_MODEL_MID, available, cheapest)
+        reasoning_effort = "medium" if (failures >= 1 or has_invalid) else "low"
+        max_output_tokens = 1536 if reasoning_effort == "medium" else 1024
+        role = "strong"
+        reason = f"alert_or_invalid: context={context_id}, alert={has_alert}, invalid={has_invalid}"
+    elif context_id == "khi_ap" and has_combobox:
+        model = _pick_model(_MODEL_MID, available, cheapest)
+        reasoning_effort = "medium"
+        max_output_tokens = 1536
+        role = "strong"
+        reason = "khi_ap_terminal: chọn bao gói, ngăn tủ và đúng region Xác nhận"
+    elif context_id == "thu_ngan" and (has_form_controls or submit_count >= 1):
+        model = _pick_model(_MODEL_MID, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 1024
+        role = "strong"
+        reason = f"thu_ngan_form: form={has_form_controls}, submit={submit_count}"
+    elif context_id == "tien_sanh" and has_password_input:
+        model = _pick_model(_MODEL_FORM, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 1024
+        role = "weak"
+        reason = "checkin_fallback_form: dùng model form gọn nhẹ"
+    elif (is_readonly_closeup or has_dialog_close) and failures == 0:
+        model = _pick_model(_MODEL_LIGHT, available, cheapest)
+        reasoning_effort = "none"
+        max_output_tokens = 512
+        role = "weak"
+        reason = f"trivial_close: context={context_id}"
+    else:
+        model = _pick_model(_MODEL_LIGHT, available, cheapest)
+        reasoning_effort = "low"
+        max_output_tokens = 1024
+        role = "weak"
+        reason = f"light_step: context={context_id}, visual_shelf={is_visual_shelf}"
+
+    subgoal_map = {
+        "tien_sanh": "Xác thực thẻ thành viên qua nhãn WAI-ARIA và {{VAULT_PASSWORD}}",
+        "muc_luc": "Thu thập manh mối kệ ấn bản và mở hộp khóa đồng 3 bánh số",
+        "khi_ap": "Đọc hồ sơ + quy chế phiên hiện tại và kích hoạt đúng khung mở khóa tủ",
+        "thu_ngan": "Xác thực khay ví, đặt cọc chính xác, đối soát sổ và bàn giao OTP",
+    }
 
     return {
-        "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
-        "max_output_tokens": None,
+        "model": model,
+        "reasoning_effort": reasoning_effort,
+        "max_output_tokens": max_output_tokens,
         "temperature": None,
-        "send_image": False,
-        "use_visual_decision": False,
-        "context_id": None,
-        "subgoal": "",
-        "reason": "naive_baseline: dùng model chat rẻ nhất, chưa bật thị giác kệ ảnh",
+        "role": role,  # type: ignore[typeddict-item]
+        "send_image": is_visual_shelf,
+        "use_visual_decision": is_visual_shelf,
+        "context_id": context_id,
+        "subgoal": subgoal_map.get(context_id or "", ""),
+        "reason": reason,
     }

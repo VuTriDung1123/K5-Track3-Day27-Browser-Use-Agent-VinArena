@@ -10,18 +10,27 @@ from harness.runtime.types import Snapshot
 _FORM_ROLES = frozenset({"textbox", "combobox", "checkbox", "radio"})
 _FORM_TAGS = frozenset({"input", "select", "textarea"})
 
-_STAMP_RE = re.compile(r"\b(LC-\d+)\b", re.IGNORECASE)
+_STAMP_RE = re.compile(r"(?<![A-Za-z])(LC-\d+)(?!\d)", re.IGNORECASE)
 _DRAWER_DIGIT_RE = re.compile(r"ngăn\s+kệ\s+số\s*[:\-]?\s*(\d)", re.IGNORECASE)
 _WALLET_VIEW_RE = re.compile(
     r"khay\s+ví|thẻ\s+ví\s+thành\s+viên|tài\s+khoản\s+nhận\s+cọc\s+chính\s+thức|mức\s+cọc\s+quy\s+định",
     re.IGNORECASE,
 )
 _WALLET_CLOSE_RE = re.compile(r"cất\s+lại:.*(?:khay\s+ví|thẻ\s+ví|ví\s+thành\s+viên)", re.IGNORECASE)
+_CODE_TOKEN = r"(?:[A-Z]{2,8}(?:-[A-Z0-9]+)*-\d+|[A-Z]{2,8}(?:-(?:(?!(?i:copy|đã\s*copy|sao\s*chép)\b|[A-Z][a-z])[A-Z0-9])+)+)"
+_CODE_END_GUARD = r"(?=(?i:copy|đã\s*copy|sao\s*chép)|[A-Z][a-z]|[^A-Za-z0-9_-]|$)"
 _RECEIVER_LABELED_RE = re.compile(
-    r"(?:tài\s+khoản\s+nhận(?:\s+cọc)?(?:\s+chính\s+thức)?(?:[^\n:]{0,40})?)[\s:]+([A-Z]{2,8}-[A-Z0-9]+(?:-[A-Z0-9]+)*)",
+    r"(?i:tài\s+khoản\s+nhận(?:\s+cọc)?(?:\s+chính\s+thức)?(?:[^\n:]{0,40}?))[\s:]*"
+    + f"({_CODE_TOKEN}){_CODE_END_GUARD}",
+)
+_RECEIVER_TK_RE = re.compile(
+    r"(?<![A-Za-z0-9])(TK(?:-[A-Z0-9]+)*-\d+|TK(?:-(?:(?!(?i:copy|đã\s*copy|sao\s*chép)\b|[A-Z][a-z])[A-Z0-9])+)+)"
+    + _CODE_END_GUARD,
+)
+_RECEIVER_TK_CI_RE = re.compile(
+    r"(?<![A-Za-z0-9])(tk(?:-[a-z0-9]+)*-\d+)(?=(?i:copy|đã\s*copy|sao\s*chép)|[^A-Za-z0-9_-]|$)",
     re.IGNORECASE,
 )
-_RECEIVER_TK_RE = re.compile(r"\b(TK-[A-Z0-9]+(?:-[A-Z0-9]+)*)\b", re.IGNORECASE)
 _DEPOSIT_RE = re.compile(
     r"(?:mức\s+cọc(?:\s+quy\s+định)?|số\s+tiền\s+cọc(?:\s+quy\s+định)?|tiền\s+cọc(?:\s+quy\s+định)?|mức\s+đặt\s+cọc(?:\s+quy\s+định)?|khoản\s+cọc(?:\s+quy\s+định)?)[\s:]*(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đ|₫|vnd)?",
     re.IGNORECASE,
@@ -259,7 +268,7 @@ def _extract_wallet_and_drawer_facts(
     if not (is_wallet_closeup or (has_wallet_text and not has_form_controls and not is_non_wallet)):
         return
 
-    m_recv = _RECEIVER_LABELED_RE.search(text) or _RECEIVER_TK_RE.search(text)
+    m_recv = _RECEIVER_LABELED_RE.search(text) or _RECEIVER_TK_RE.search(text) or _RECEIVER_TK_CI_RE.search(text)
     if m_recv:
         recv_val = m_recv.group(1).strip().upper()
         _put_verified(
